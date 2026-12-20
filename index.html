@@ -3,147 +3,376 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Smart CCTV Prototype</title>
+  <title>AI Smart CCTV Pro</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #111827; color: #f9fafb; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 16px; }
-    h1 { font-size: 1.25rem; margin-bottom: 12px; text-align: center; }
-    .camera-box { position: relative; width: 100%; max-width: 480px; border-radius: 12px; overflow: hidden; background: #000; border: 3px solid #374151; transition: border-color 0.2s; }
-    .camera-box.alert { border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.7); }
+    body { background: #0b1120; color: #f8fafc; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 14px; }
+    h1 { font-size: 1.2rem; margin-bottom: 10px; }
+    .camera-box { position: relative; width: 100%; max-width: 480px; border-radius: 12px; overflow: hidden; background: #000; border: 3px solid #334155; transition: border-color 0.2s; }
+    .camera-box.alert { border-color: #ef4444; box-shadow: 0 0 22px rgba(239, 68, 68, 0.7); }
     video { width: 100%; display: block; object-fit: cover; }
-    canvas { display: none; }
-    .badge { position: absolute; top: 12px; left: 12px; padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: 600; background: rgba(0, 0, 0, 0.7); }
+    #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .badge { position: absolute; top: 10px; left: 10px; padding: 5px 11px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; background: rgba(0, 0, 0, 0.78); }
+    .badge.loading { background: #f59e0b; color: #000; }
     .badge.active { background: #10b981; color: #fff; }
-    .badge.motion { background: #ef4444; color: #fff; }
-    .controls { width: 100%; max-width: 480px; margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
-    button { width: 100%; padding: 14px; font-size: 1rem; font-weight: 600; border: none; border-radius: 10px; cursor: pointer; background: #2563eb; color: white; }
+    .badge.alert { background: #ef4444; color: #fff; }
+    .controls { width: 100%; max-width: 480px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .btn-row { display: flex; gap: 8px; }
+    button { flex: 1; padding: 12px; font-size: 0.92rem; font-weight: 600; border: none; border-radius: 10px; cursor: pointer; background: #2563eb; color: #fff; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.secondary { background: #334155; flex: 0.42; }
     button.stop { background: #dc2626; }
-    .slider-row { display: flex; justify-content: space-between; align-items: center; background: #1f2937; padding: 12px 16px; border-radius: 10px; font-size: 0.9rem; }
-    input[type="range"] { width: 55%; }
+    button.torch-on { background: #eab308; color: #000; }
+    .row { display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 10px 14px; border-radius: 10px; font-size: 0.85rem; }
+    select, input[type="text"], input[type="password"] { background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 0.82rem; }
+    details { width: 100%; max-width: 480px; margin-top: 8px; background: #1e293b; border-radius: 10px; padding: 10px 14px; font-size: 0.82rem; }
+    summary { cursor: pointer; font-weight: 600; color: #94a3b8; }
+    .tg-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .tg-status { font-size: 0.78rem; color: #94a3b8; text-align: center; }
+    .log-section { width: 100%; max-width: 480px; margin-top: 14px; }
+    .log-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85rem; color: #94a3b8; }
+    .log-header button { flex: 0; padding: 5px 10px; font-size: 0.75rem; background: #334155; }
+    .snapshots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .snap-card { background: #1e293b; border-radius: 8px; overflow: hidden; font-size: 0.68rem; text-align: center; }
+    .snap-card img { width: 100%; display: block; aspect-ratio: 4/3; object-fit: cover; }
+    .snap-card span { display: block; padding: 4px; color: #cbd5e1; }
   </style>
 </head>
 <body>
 
-  <h1>Smart CCTV Motion Alert</h1>
+  <h1>AI Smart CCTV Pro</h1>
 
   <div class="camera-box" id="cameraBox">
     <video id="video" autoplay playsinline muted></video>
-    <div class="badge" id="statusBadge">OFFLINE</div>
+    <canvas id="overlay"></canvas>
+    <div class="badge loading" id="statusBadge">LOADING AI...</div>
   </div>
-  <canvas id="canvas"></canvas>
 
   <div class="controls">
-    <button id="toggleBtn">Start Monitoring</button>
-    <div class="slider-row">
-      <label for="sensitivity">Sensitivity</label>
-      <input type="range" id="sensitivity" min="10" max="100" value="40">
+    <div class="btn-row">
+      <button id="toggleBtn" disabled>Loading AI Model...</button>
+      <button id="flipBtn" class="secondary">Flip Cam</button>
+      <button id="torchBtn" class="secondary" style="display:none;">Torch</button>
     </div>
+    <div class="row">
+      <label for="targetSelect">Detect Target</label>
+      <select id="targetSelect">
+        <option value="person">Person Only</option>
+        <option value="all">Person + Vehicles + Pets</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="confidence">AI Confidence: <span id="confVal">55%</span></label>
+      <input type="range" id="confidence" min="30" max="90" value="55">
+    </div>
+    <div class="row">
+      <label for="soundToggle">Alarm Siren Beep</label>
+      <input type="checkbox" id="soundToggle" checked>
+    </div>
+  </div>
+
+  <details open>
+    <summary>Telegram Photo Alerts (Auto-Saved)</summary>
+    <div class="tg-fields">
+      <input type="password" id="tgToken" placeholder="Bot Token (from @BotFather)">
+      <input type="text" id="tgChatId" placeholder="Your Chat ID">
+      <label style="display:flex; justify-content:space-between; align-items:center;">
+        <span>Enable Telegram Alerts</span>
+        <input type="checkbox" id="tgEnabled">
+      </label>
+      <button type="button" id="testTgBtn" style="padding:9px; font-size:0.82rem; background:#0ea5e9;">Send Test Alert</button>
+      <div class="tg-status" id="tgStatus"></div>
+    </div>
+  </details>
+
+  <div class="log-section">
+    <div class="log-header">
+      <span id="alertCount">Alerts: 0</span>
+      <button id="clearBtn">Clear Log</button>
+    </div>
+    <div class="snapshots" id="snapshots"></div>
   </div>
 
   <script>
     const video = document.getElementById('video');
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const overlay = document.getElementById('overlay');
+    const octx = overlay.getContext('2d');
     const toggleBtn = document.getElementById('toggleBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const torchBtn = document.getElementById('torchBtn');
     const statusBadge = document.getElementById('statusBadge');
     const cameraBox = document.getElementById('cameraBox');
-    const sensitivityInput = document.getElementById('sensitivity');
+    const targetSelect = document.getElementById('targetSelect');
+    const confInput = document.getElementById('confidence');
+    const confVal = document.getElementById('confVal');
+    const soundToggle = document.getElementById('soundToggle');
+    const tgToken = document.getElementById('tgToken');
+    const tgChatId = document.getElementById('tgChatId');
+    const tgEnabled = document.getElementById('tgEnabled');
+    const testTgBtn = document.getElementById('testTgBtn');
+    const tgStatus = document.getElementById('tgStatus');
+    const snapshotsDiv = document.getElementById('snapshots');
+    const alertCountEl = document.getElementById('alertCount');
+    const clearBtn = document.getElementById('clearBtn');
 
+    const ALLOWED_CLASSES = new Set(['person', 'car', 'motorcycle', 'bicycle', 'dog', 'cat']);
+    let model = null;
     let stream = null;
     let isRunning = false;
-    let prevFrame = null;
-    let intervalId = null;
+    let facingMode = 'environment';
+    let torchOn = false;
     let audioCtx = null;
-    let lastBeepTime = 0;
+    let wakeLock = null;
+    let lastAlertTime = 0;
+    let alertCount = 0;
+    let rafId = null;
+
+    // Load saved settings from localStorage
+    function loadSettings() {
+      tgToken.value = localStorage.getItem('cctv_tgToken') || '';
+      tgChatId.value = localStorage.getItem('cctv_tgChatId') || '';
+      tgEnabled.checked = localStorage.getItem('cctv_tgEnabled') === 'true';
+      targetSelect.value = localStorage.getItem('cctv_target') || 'person';
+      confInput.value = localStorage.getItem('cctv_conf') || '55';
+      confVal.textContent = confInput.value + '%';
+      const savedSound = localStorage.getItem('cctv_sound');
+      if (savedSound !== null) soundToggle.checked = savedSound === 'true';
+    }
+    function saveSettings() {
+      localStorage.setItem('cctv_tgToken', tgToken.value.trim());
+      localStorage.setItem('cctv_tgChatId', tgChatId.value.trim());
+      localStorage.setItem('cctv_tgEnabled', tgEnabled.checked);
+      localStorage.setItem('cctv_target', targetSelect.value);
+      localStorage.setItem('cctv_conf', confInput.value);
+      localStorage.setItem('cctv_sound', soundToggle.checked);
+    }
+    [tgToken, tgChatId, tgEnabled, targetSelect, confInput, soundToggle].forEach(el => {
+      el.addEventListener('input', () => {
+        confVal.textContent = confInput.value + '%';
+        saveSettings();
+      });
+      el.addEventListener('change', saveSettings);
+    });
+    loadSettings();
+
+    // Test Telegram button
+    testTgBtn.addEventListener('click', async () => {
+      const token = tgToken.value.trim();
+      const chatId = tgChatId.value.trim();
+      if (!token || !chatId) {
+        tgStatus.textContent = 'Enter both Bot Token and Chat ID first.';
+        return;
+      }
+      tgStatus.textContent = 'Sending test...';
+      try {
+        const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: `✅ Smart CCTV Pro connected! Test alert at ${new Date().toLocaleTimeString()}`
+          })
+        });
+        const data = await res.json();
+        tgStatus.textContent = data.ok ? '✅ Test message sent to Telegram!' : `❌ Error: ${data.description}`;
+      } catch {
+        tgStatus.textContent = '❌ Network error. Check connection.';
+      }
+    });
+
+    async function loadAI() {
+      try {
+        model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        statusBadge.textContent = 'AI READY (OFFLINE)';
+        statusBadge.className = 'badge';
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = 'Start AI Monitoring';
+      } catch {
+        statusBadge.textContent = 'AI LOAD FAILED';
+        toggleBtn.textContent = 'Reload Page';
+      }
+    }
+    loadAI();
+
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+      }
+    }
+    function releaseWakeLock() {
+      if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    }
 
     function playBeep() {
-      const now = Date.now();
-      if (now - lastBeepTime < 800) return; // Prevent overlapping beeps
-      lastBeepTime = now;
-
+      if (!soundToggle.checked) return;
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, audioCtx.currentTime); // Beep pitch
-      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(920, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
       osc.start();
-      osc.stop(audioCtx.currentTime + 0.15);
+      osc.stop(audioCtx.currentTime + 0.2);
     }
 
-    function detectMotion() {
-      if (!video.videoWidth) return;
-      // Scale down for fast mobile processing
-      const w = 160;
-      const h = 120;
-      canvas.width = w;
-      canvas.height = h;
-      ctx.drawImage(video, 0, 0, w, h);
+    async function sendTelegramAlert(blob, label) {
+      const token = tgToken.value.trim();
+      const chatId = tgChatId.value.trim();
+      if (!tgEnabled.checked || !token || !chatId) return;
 
-      const frame = ctx.getImageData(0, 0, w, h).data;
-      if (prevFrame) {
-        let changedPixels = 0;
-        const threshold = 110 - parseInt(sensitivityInput.value, 10); // Higher slider = more sensitive
+      const form = new FormData();
+      form.append('chat_id', chatId);
+      form.append('caption', `🚨 Smart CCTV Alert: ${label.toUpperCase()} detected at ${new Date().toLocaleTimeString()}`);
+      form.append('photo', blob, 'alert.jpg');
+      try {
+        await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: 'POST', body: form });
+      } catch {}
+    }
 
-        for (let i = 0; i < frame.length; i += 4) {
-          const diff =
-            Math.abs(frame[i] - prevFrame[i]) +
-            Math.abs(frame[i + 1] - prevFrame[i + 1]) +
-            Math.abs(frame[i + 2] - prevFrame[i + 2]);
-          if (diff > threshold) changedPixels++;
-        }
+    function saveSnapshot(label) {
+      const snapCanvas = document.createElement('canvas');
+      snapCanvas.width = 480;
+      snapCanvas.height = Math.round(480 * (video.videoHeight / video.videoWidth)) || 360;
+      const sctx = snapCanvas.getContext('2d');
+      sctx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
 
-        const motionPercent = (changedPixels / (w * h)) * 100;
-        if (motionPercent > 3) {
-          statusBadge.textContent = 'MOTION DETECTED';
-          statusBadge.className = 'badge motion';
+      const timeStr = new Date().toLocaleTimeString();
+      sctx.fillStyle = 'rgba(0,0,0,0.65)';
+      sctx.fillRect(0, snapCanvas.height - 28, snapCanvas.width, 28);
+      sctx.fillStyle = '#fff';
+      sctx.font = 'bold 14px sans-serif';
+      sctx.fillText(`${label.toUpperCase()} • ${timeStr}`, 10, snapCanvas.height - 9);
+
+      const card = document.createElement('div');
+      card.className = 'snap-card';
+      card.innerHTML = `<img src="${snapCanvas.toDataURL('image/jpeg', 0.72)}"><span>${label} • ${timeStr}</span>`;
+      snapshotsDiv.prepend(card);
+      if (snapshotsDiv.children.length > 12) snapshotsDiv.lastChild.remove();
+
+      alertCount++;
+      alertCountEl.textContent = `Alerts: ${alertCount}`;
+
+      snapCanvas.toBlob(blob => { if (blob) sendTelegramAlert(blob, label); }, 'image/jpeg', 0.8);
+    }
+
+    async function detectLoop() {
+      if (!isRunning || !model) return;
+      if (video.readyState >= 2) {
+        overlay.width = video.videoWidth;
+        overlay.height = video.videoHeight;
+        octx.clearRect(0, 0, overlay.width, overlay.height);
+
+        const predictions = await model.detect(video);
+        const minScore = parseInt(confInput.value, 10) / 100;
+        const onlyPerson = targetSelect.value === 'person';
+
+        const hits = predictions.filter(p =>
+          p.score >= minScore &&
+          (onlyPerson ? p.class === 'person' : ALLOWED_CLASSES.has(p.class))
+        );
+
+        hits.forEach(p => {
+          const [x, y, w, h] = p.bbox;
+          octx.strokeStyle = '#ef4444';
+          octx.lineWidth = 4;
+          octx.strokeRect(x, y, w, h);
+
+          const text = `${p.class.toUpperCase()} ${Math.round(p.score * 100)}%`;
+          octx.fillStyle = '#ef4444';
+          octx.fillRect(x, Math.max(0, y - 24), octx.measureText(text).width + 18, 24);
+          octx.fillStyle = '#fff';
+          octx.font = 'bold 14px sans-serif';
+          octx.fillText(text, x + 6, Math.max(17, y - 7));
+        });
+
+        if (hits.length > 0) {
+          statusBadge.textContent = `DETECTED: ${hits[0].class.toUpperCase()}`;
+          statusBadge.className = 'badge alert';
           cameraBox.classList.add('alert');
-          playBeep();
+
+          const now = Date.now();
+          if (now - lastAlertTime > 4000) {
+            lastAlertTime = now;
+            playBeep();
+            saveSnapshot(hits[0].class);
+          }
         } else {
-          statusBadge.textContent = 'MONITORING';
+          statusBadge.textContent = 'AI MONITORING';
           statusBadge.className = 'badge active';
           cameraBox.classList.remove('alert');
         }
       }
-      prevFrame = new Uint8ClampedArray(frame);
+      rafId = requestAnimationFrame(detectLoop);
     }
 
     async function startCamera() {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-          audio: false
-        });
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false });
         video.srcObject = stream;
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') await audioCtx.resume();
+        await requestWakeLock();
+
+        // Check torch support
+        const track = stream.getVideoTracks()[0];
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        torchBtn.style.display = caps.torch ? 'inline-block' : 'none';
+        torchOn = false;
+        torchBtn.classList.remove('torch-on');
 
         isRunning = true;
-        prevFrame = null;
         toggleBtn.textContent = 'Stop Monitoring';
         toggleBtn.classList.add('stop');
-        statusBadge.textContent = 'MONITORING';
+        statusBadge.textContent = 'AI MONITORING';
         statusBadge.className = 'badge active';
-        intervalId = setInterval(detectMotion, 200);
+        detectLoop();
       } catch (err) {
-        alert('Camera access denied or requires HTTPS: ' + err.message);
+        alert('Camera error: ' + err.message);
       }
     }
 
     function stopCamera() {
-      if (stream) stream.getTracks().forEach(t => t.stop());
-      clearInterval(intervalId);
       isRunning = false;
-      toggleBtn.textContent = 'Start Monitoring';
+      if (rafId) cancelAnimationFrame(rafId);
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      releaseWakeLock();
+      octx.clearRect(0, 0, overlay.width, overlay.height);
+      torchBtn.style.display = 'none';
+      toggleBtn.textContent = 'Start AI Monitoring';
       toggleBtn.classList.remove('stop');
-      statusBadge.textContent = 'OFFLINE';
+      statusBadge.textContent = 'AI READY (OFFLINE)';
       statusBadge.className = 'badge';
       cameraBox.classList.remove('alert');
     }
 
+    torchBtn.addEventListener('click', async () => {
+      if (!stream) return;
+      const track = stream.getVideoTracks()[0];
+      torchOn = !torchOn;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+        torchBtn.classList.toggle('torch-on', torchOn);
+      } catch {}
+    });
+
     toggleBtn.addEventListener('click', () => isRunning ? stopCamera() : startCamera());
+    flipBtn.addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      if (isRunning) startCamera();
+    });
+    clearBtn.addEventListener('click', () => {
+      snapshotsDiv.innerHTML = '';
+      alertCount = 0;
+      alertCountEl.textContent = 'Alerts: 0';
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (isRunning && document.visibilityState === 'visible') requestWakeLock();
+    });
   </script>
 </body>
 </html>
