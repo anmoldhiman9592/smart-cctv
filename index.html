@@ -7,95 +7,239 @@
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #0b1120; color: #f8fafc; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 14px; }
-    h1 { font-size: 1.2rem; margin-bottom: 10px; }
-    .camera-box { position: relative; width: 100%; max-width: 480px; border-radius: 12px; overflow: hidden; background: #000; border: 3px solid #334155; transition: border-color 0.2s; }
-    .camera-box.alert { border-color: #ef4444; box-shadow: 0 0 22px rgba(239, 68, 68, 0.7); }
-    video { width: 100%; display: block; object-fit: cover; }
+    :root {
+      --bg: #070b14;
+      --card: #111827;
+      --card-2: #1f2937;
+      --border: #374151;
+      --text: #f9fafb;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px 12px 32px;
+    }
+    .app { width: 100%; max-width: 500px; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 2px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.2s;
+    }
+    .brand-dot.live { background: var(--red); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .brand h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.2px; }
+    .tg-pill {
+      font-size: 0.7rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.15); color: var(--green); border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .tg-pill.off { background: rgba(156, 163, 175, 0.12); color: var(--muted); border-color: var(--border); }
+
+    /* Camera Feed */
+    .camera-box {
+      position: relative; width: 100%; aspect-ratio: 4/3; border-radius: 16px;
+      overflow: hidden; background: #000; border: 2px solid var(--border);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .camera-box.alert { border-color: var(--red); box-shadow: 0 0 28px rgba(239, 68, 68, 0.65); }
+    video { width: 100%; height: 100%; display: block; object-fit: cover; }
     #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    .badge { position: absolute; top: 10px; left: 10px; padding: 5px 11px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; background: rgba(0, 0, 0, 0.78); }
-    .badge.loading { background: #f59e0b; color: #000; }
-    .badge.active { background: #10b981; color: #fff; }
-    .badge.alert { background: #ef4444; color: #fff; }
-    .controls { width: 100%; max-width: 480px; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .hud-top {
+      position: absolute; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+    }
+    .badge {
+      padding: 5px 11px; border-radius: 999px; font-size: 0.7rem; font-weight: 700;
+      letter-spacing: 0.4px; background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px);
+    }
+    .badge.loading { background: var(--amber); color: #000; }
+    .badge.active { background: rgba(16, 185, 129, 0.9); color: #fff; }
+    .badge.alert { background: rgba(239, 68, 68, 0.95); color: #fff; }
+    .hud-time {
+      font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.7rem;
+      padding: 4px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.65); color: #e5e7eb;
+    }
+    .idle-text {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #6b7280; font-size: 0.85rem; pointer-events: none;
+    }
+
+    /* Stats Bar */
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 9px 10px; text-align: center;
+    }
+    .stat .val { font-size: 1rem; font-weight: 700; color: var(--text); }
+    .stat .lbl { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+
+    /* Controls */
     .btn-row { display: flex; gap: 8px; }
-    button { flex: 1; padding: 12px; font-size: 0.92rem; font-weight: 600; border: none; border-radius: 10px; cursor: pointer; background: #2563eb; color: #fff; }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
-    button.secondary { background: #334155; flex: 0.42; }
-    button.stop { background: #dc2626; }
-    button.torch-on { background: #eab308; color: #000; }
-    .row { display: flex; justify-content: space-between; align-items: center; background: #1e293b; padding: 10px 14px; border-radius: 10px; font-size: 0.85rem; }
-    select, input[type="text"], input[type="password"] { background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 6px; padding: 7px 9px; font-size: 0.82rem; }
-    details { width: 100%; max-width: 480px; margin-top: 8px; background: #1e293b; border-radius: 10px; padding: 10px 14px; font-size: 0.82rem; }
-    summary { cursor: pointer; font-weight: 600; color: #94a3b8; }
+    button {
+      flex: 1; padding: 12px; font-size: 0.9rem; font-weight: 600; border: none;
+      border-radius: 12px; cursor: pointer; background: var(--accent); color: #fff;
+      transition: transform 0.08s, opacity 0.2s;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.stop { background: var(--red); }
+    button.secondary { background: var(--card-2); border: 1px solid var(--border); flex: 0.38; font-size: 0.82rem; }
+    button.torch-on { background: var(--amber); color: #000; border-color: var(--amber); }
+
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; font-size: 0.84rem; gap: 10px; }
+    .row label { color: #e5e7eb; }
+    select, input[type="text"], input[type="password"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 9px; font-size: 0.8rem;
+    }
+    input[type="range"] { width: 52%; accent-color: var(--accent); }
+    input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
+
+    details {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 11px 12px; font-size: 0.82rem;
+    }
+    summary { cursor: pointer; font-weight: 600; color: #d1d5db; }
     .tg-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-    .tg-status { font-size: 0.78rem; color: #94a3b8; text-align: center; }
-    .log-section { width: 100%; max-width: 480px; margin-top: 14px; }
-    .log-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85rem; color: #94a3b8; }
-    .log-header button { flex: 0; padding: 5px 10px; font-size: 0.75rem; background: #334155; }
+    .tg-status { font-size: 0.76rem; color: var(--muted); text-align: center; min-height: 16px; }
+
+    /* Snapshot Log */
+    .log-header {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.85rem; font-weight: 600; color: #d1d5db; padding: 0 2px;
+    }
+    .log-header button { flex: 0; padding: 5px 11px; font-size: 0.72rem; border-radius: 8px; background: var(--card-2); border: 1px solid var(--border); }
     .snapshots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .snap-card { background: #1e293b; border-radius: 8px; overflow: hidden; font-size: 0.68rem; text-align: center; }
+    .snap-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; cursor: pointer;
+    }
     .snap-card img { width: 100%; display: block; aspect-ratio: 4/3; object-fit: cover; }
-    .snap-card span { display: block; padding: 4px; color: #cbd5e1; }
+    .snap-card span { display: block; padding: 4px 5px; font-size: 0.65rem; color: #d1d5db; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .empty-log { grid-column: 1 / -1; text-align: center; font-size: 0.78rem; color: #6b7280; padding: 14px; background: var(--card); border-radius: 12px; border: 1px dashed var(--border); }
+
+    /* Fullscreen Image Modal */
+    .modal {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.88);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal.open { display: flex; }
+    .modal img { max-width: 100%; max-height: 85vh; border-radius: 12px; border: 2px solid var(--border); }
   </style>
 </head>
 <body>
+  <div class="app">
+    <div class="header">
+      <div class="brand">
+        <div class="brand-dot" id="recDot"></div>
+        <h1>AI Smart CCTV Pro</h1>
+      </div>
+      <div class="tg-pill" id="tgPill">TG AUTO ON</div>
+    </div>
 
-  <h1>AI Smart CCTV Pro</h1>
+    <div class="camera-box" id="cameraBox">
+      <div class="idle-text" id="idleText">Camera Off</div>
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="hud-top">
+        <div class="badge loading" id="statusBadge">LOADING AI...</div>
+        <div class="hud-time" id="hudTime">--:--:--</div>
+      </div>
+    </div>
 
-  <div class="camera-box" id="cameraBox">
-    <video id="video" autoplay playsinline muted></video>
-    <canvas id="overlay"></canvas>
-    <div class="badge loading" id="statusBadge">LOADING AI...</div>
-  </div>
+    <div class="stats">
+      <div class="stat"><div class="val" id="statAlerts">0</div><div class="lbl">Alerts</div></div>
+      <div class="stat"><div class="val" id="statLast">--</div><div class="lbl">Last Seen</div></div>
+      <div class="stat"><div class="val" id="statState">IDLE</div><div class="lbl">System</div></div>
+    </div>
 
-  <div class="controls">
     <div class="btn-row">
       <button id="toggleBtn" disabled>Loading AI Model...</button>
-      <button id="flipBtn" class="secondary">Flip Cam</button>
+      <button id="flipBtn" class="secondary">Flip</button>
       <button id="torchBtn" class="secondary" style="display:none;">Torch</button>
     </div>
-    <div class="row">
-      <label for="targetSelect">Detect Target</label>
-      <select id="targetSelect">
-        <option value="person">Person Only</option>
-        <option value="all">Person + Vehicles + Pets</option>
-      </select>
+
+    <div class="panel">
+      <div class="row">
+        <label for="targetSelect">Detect Target</label>
+        <select id="targetSelect">
+          <option value="person">Person Only</option>
+          <option value="all">Person + Vehicles + Pets</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="cooldownSelect">Alert Cooldown</label>
+        <select id="cooldownSelect">
+          <option value="3000">Every 3 sec</option>
+          <option value="5000" selected>Every 5 sec</option>
+          <option value="10000">Every 10 sec</option>
+          <option value="30000">Every 30 sec</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="confidence">AI Confidence: <strong id="confVal">55%</strong></label>
+        <input type="range" id="confidence" min="30" max="90" value="55">
+      </div>
+      <div class="row">
+        <label for="soundToggle">Alarm Siren Beep</label>
+        <input type="checkbox" id="soundToggle" checked>
+      </div>
     </div>
-    <div class="row">
-      <label for="confidence">AI Confidence: <span id="confVal">55%</span></label>
-      <input type="range" id="confidence" min="30" max="90" value="55">
+
+    <details>
+      <summary>Telegram Photo Alerts (Auto-Configured)</summary>
+      <div class="tg-fields">
+        <input type="password" id="tgToken" placeholder="Bot Token">
+        <input type="text" id="tgChatId" placeholder="Chat ID">
+        <div class="row">
+          <label for="tgEnabled">Send Photos to Telegram</label>
+          <input type="checkbox" id="tgEnabled" checked>
+        </div>
+        <button type="button" id="testTgBtn" style="padding:9px; font-size:0.82rem; background:#0284c7;">Send Test Alert</button>
+        <div class="tg-status" id="tgStatus"></div>
+      </div>
+    </details>
+
+    <div class="log-header">
+      <span id="alertCount">Recent Snapshots (0)</span>
+      <button id="clearBtn">Clear</button>
     </div>
-    <div class="row">
-      <label for="soundToggle">Alarm Siren Beep</label>
-      <input type="checkbox" id="soundToggle" checked>
+    <div class="snapshots" id="snapshots">
+      <div class="empty-log">No alerts yet. Captured snapshots will appear here.</div>
     </div>
   </div>
 
-  <details open>
-    <summary>Telegram Photo Alerts (Auto-Saved)</summary>
-    <div class="tg-fields">
-      <input type="password" id="tgToken" placeholder="Bot Token (from @BotFather)">
-      <input type="text" id="tgChatId" placeholder="Your Chat ID">
-      <label style="display:flex; justify-content:space-between; align-items:center;">
-        <span>Enable Telegram Alerts</span>
-        <input type="checkbox" id="tgEnabled">
-      </label>
-      <button type="button" id="testTgBtn" style="padding:9px; font-size:0.82rem; background:#0ea5e9;">Send Test Alert</button>
-      <div class="tg-status" id="tgStatus"></div>
-    </div>
-  </details>
-
-  <div class="log-section">
-    <div class="log-header">
-      <span id="alertCount">Alerts: 0</span>
-      <button id="clearBtn">Clear Log</button>
-    </div>
-    <div class="snapshots" id="snapshots"></div>
+  <div class="modal" id="imgModal" onclick="this.classList.remove('open')">
+    <img id="modalImg" src="" alt="Snapshot preview">
   </div>
 
   <script>
+    // Pre-configured defaults so anyone opening the link works immediately
+    const DEFAULT_TOKEN = '9043259997:AAFhFs8sBP7_lwNGZ5-Wbd7psbssbYddePI';
+    const DEFAULT_CHAT_ID = '1370982916';
+
     const video = document.getElementById('video');
     const overlay = document.getElementById('overlay');
     const octx = overlay.getContext('2d');
@@ -103,8 +247,13 @@
     const flipBtn = document.getElementById('flipBtn');
     const torchBtn = document.getElementById('torchBtn');
     const statusBadge = document.getElementById('statusBadge');
+    const hudTime = document.getElementById('hudTime');
+    const idleText = document.getElementById('idleText');
+    const recDot = document.getElementById('recDot');
+    const tgPill = document.getElementById('tgPill');
     const cameraBox = document.getElementById('cameraBox');
     const targetSelect = document.getElementById('targetSelect');
+    const cooldownSelect = document.getElementById('cooldownSelect');
     const confInput = document.getElementById('confidence');
     const confVal = document.getElementById('confVal');
     const soundToggle = document.getElementById('soundToggle');
@@ -115,7 +264,12 @@
     const tgStatus = document.getElementById('tgStatus');
     const snapshotsDiv = document.getElementById('snapshots');
     const alertCountEl = document.getElementById('alertCount');
+    const statAlerts = document.getElementById('statAlerts');
+    const statLast = document.getElementById('statLast');
+    const statState = document.getElementById('statState');
     const clearBtn = document.getElementById('clearBtn');
+    const imgModal = document.getElementById('imgModal');
+    const modalImg = document.getElementById('modalImg');
 
     const ALLOWED_CLASSES = new Set(['person', 'car', 'motorcycle', 'bicycle', 'dog', 'cat']);
     let model = null;
@@ -129,35 +283,49 @@
     let alertCount = 0;
     let rafId = null;
 
-    // Load saved settings from localStorage
+    // Live clock
+    setInterval(() => {
+      hudTime.textContent = new Date().toLocaleTimeString();
+    }, 1000);
+    hudTime.textContent = new Date().toLocaleTimeString();
+
+    function updateTgPill() {
+      const active = tgEnabled.checked && tgToken.value.trim() && tgChatId.value.trim();
+      tgPill.textContent = active ? 'TG AUTO ON' : 'TG OFF';
+      tgPill.className = active ? 'tg-pill' : 'tg-pill off';
+    }
+
     function loadSettings() {
-      tgToken.value = localStorage.getItem('cctv_tgToken') || '';
-      tgChatId.value = localStorage.getItem('cctv_tgChatId') || '';
-      tgEnabled.checked = localStorage.getItem('cctv_tgEnabled') === 'true';
+      tgToken.value = localStorage.getItem('cctv_tgToken') || DEFAULT_TOKEN;
+      tgChatId.value = localStorage.getItem('cctv_tgChatId') || DEFAULT_CHAT_ID;
+      const savedTg = localStorage.getItem('cctv_tgEnabled');
+      tgEnabled.checked = savedTg !== null ? savedTg === 'true' : true;
       targetSelect.value = localStorage.getItem('cctv_target') || 'person';
+      cooldownSelect.value = localStorage.getItem('cctv_cooldown') || '5000';
       confInput.value = localStorage.getItem('cctv_conf') || '55';
       confVal.textContent = confInput.value + '%';
       const savedSound = localStorage.getItem('cctv_sound');
       if (savedSound !== null) soundToggle.checked = savedSound === 'true';
+      updateTgPill();
     }
+
     function saveSettings() {
       localStorage.setItem('cctv_tgToken', tgToken.value.trim());
       localStorage.setItem('cctv_tgChatId', tgChatId.value.trim());
       localStorage.setItem('cctv_tgEnabled', tgEnabled.checked);
       localStorage.setItem('cctv_target', targetSelect.value);
+      localStorage.setItem('cctv_cooldown', cooldownSelect.value);
       localStorage.setItem('cctv_conf', confInput.value);
       localStorage.setItem('cctv_sound', soundToggle.checked);
+      updateTgPill();
     }
-    [tgToken, tgChatId, tgEnabled, targetSelect, confInput, soundToggle].forEach(el => {
-      el.addEventListener('input', () => {
-        confVal.textContent = confInput.value + '%';
-        saveSettings();
-      });
+
+    [tgToken, tgChatId, tgEnabled, targetSelect, cooldownSelect, confInput, soundToggle].forEach(el => {
+      el.addEventListener('input', () => { confVal.textContent = confInput.value + '%'; saveSettings(); });
       el.addEventListener('change', saveSettings);
     });
     loadSettings();
 
-    // Test Telegram button
     testTgBtn.addEventListener('click', async () => {
       const token = tgToken.value.trim();
       const chatId = tgChatId.value.trim();
@@ -172,25 +340,25 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chat_id: chatId,
-            text: `✅ Smart CCTV Pro connected! Test alert at ${new Date().toLocaleTimeString()}`
+            text: `✅ AI Smart CCTV Pro connected! Test alert at ${new Date().toLocaleTimeString()}`
           })
         });
         const data = await res.json();
-        tgStatus.textContent = data.ok ? '✅ Test message sent to Telegram!' : `❌ Error: ${data.description}`;
+        tgStatus.textContent = data.ok ? '✅ Test sent to Telegram!' : `❌ ${data.description}`;
       } catch {
-        tgStatus.textContent = '❌ Network error. Check connection.';
+        tgStatus.textContent = '❌ Network error.';
       }
     });
 
     async function loadAI() {
       try {
         model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-        statusBadge.textContent = 'AI READY (OFFLINE)';
+        statusBadge.textContent = 'AI READY';
         statusBadge.className = 'badge';
         toggleBtn.disabled = false;
         toggleBtn.textContent = 'Start AI Monitoring';
       } catch {
-        statusBadge.textContent = 'AI LOAD FAILED';
+        statusBadge.textContent = 'AI FAILED';
         toggleBtn.textContent = 'Reload Page';
       }
     }
@@ -216,7 +384,7 @@
       osc.connect(gain);
       gain.connect(audioCtx.destination);
       osc.start();
-      osc.stop(audioCtx.currentTime + 0.2);
+      osc.stop(audioCtx.currentTime + 0.18);
     }
 
     async function sendTelegramAlert(blob, label) {
@@ -234,6 +402,9 @@
     }
 
     function saveSnapshot(label) {
+      const empty = snapshotsDiv.querySelector('.empty-log');
+      if (empty) empty.remove();
+
       const snapCanvas = document.createElement('canvas');
       snapCanvas.width = 480;
       snapCanvas.height = Math.round(480 * (video.videoHeight / video.videoWidth)) || 360;
@@ -247,14 +418,18 @@
       sctx.font = 'bold 14px sans-serif';
       sctx.fillText(`${label.toUpperCase()} • ${timeStr}`, 10, snapCanvas.height - 9);
 
+      const dataUrl = snapCanvas.toDataURL('image/jpeg', 0.74);
       const card = document.createElement('div');
       card.className = 'snap-card';
-      card.innerHTML = `<img src="${snapCanvas.toDataURL('image/jpeg', 0.72)}"><span>${label} • ${timeStr}</span>`;
+      card.innerHTML = `<img src="${dataUrl}" alt="${label}"><span>${label.toUpperCase()} • ${timeStr}</span>`;
+      card.onclick = () => { modalImg.src = dataUrl; imgModal.classList.add('open'); };
       snapshotsDiv.prepend(card);
-      if (snapshotsDiv.children.length > 12) snapshotsDiv.lastChild.remove();
+      if (snapshotsDiv.children.length > 15) snapshotsDiv.lastChild.remove();
 
       alertCount++;
-      alertCountEl.textContent = `Alerts: ${alertCount}`;
+      statAlerts.textContent = alertCount;
+      statLast.textContent = label.toUpperCase();
+      alertCountEl.textContent = `Recent Snapshots (${alertCount})`;
 
       snapCanvas.toBlob(blob => { if (blob) sendTelegramAlert(blob, label); }, 'image/jpeg', 0.8);
     }
@@ -282,28 +457,32 @@
           octx.strokeRect(x, y, w, h);
 
           const text = `${p.class.toUpperCase()} ${Math.round(p.score * 100)}%`;
-          octx.fillStyle = '#ef4444';
-          octx.fillRect(x, Math.max(0, y - 24), octx.measureText(text).width + 18, 24);
-          octx.fillStyle = '#fff';
           octx.font = 'bold 14px sans-serif';
-          octx.fillText(text, x + 6, Math.max(17, y - 7));
+          const tw = octx.measureText(text).width + 14;
+          octx.fillStyle = '#ef4444';
+          octx.fillRect(x, Math.max(0, y - 24), tw, 24);
+          octx.fillStyle = '#fff';
+          octx.fillText(text, x + 7, Math.max(17, y - 7));
         });
 
         if (hits.length > 0) {
           statusBadge.textContent = `DETECTED: ${hits[0].class.toUpperCase()}`;
           statusBadge.className = 'badge alert';
           cameraBox.classList.add('alert');
+          statState.textContent = 'ALERT';
 
           const now = Date.now();
-          if (now - lastAlertTime > 4000) {
+          const cooldown = parseInt(cooldownSelect.value, 10);
+          if (now - lastAlertTime > cooldown) {
             lastAlertTime = now;
             playBeep();
             saveSnapshot(hits[0].class);
           }
         } else {
-          statusBadge.textContent = 'AI MONITORING';
+          statusBadge.textContent = 'REC • LIVE';
           statusBadge.className = 'badge active';
           cameraBox.classList.remove('alert');
+          statState.textContent = 'LIVE';
         }
       }
       rafId = requestAnimationFrame(detectLoop);
@@ -318,7 +497,6 @@
         if (audioCtx.state === 'suspended') await audioCtx.resume();
         await requestWakeLock();
 
-        // Check torch support
         const track = stream.getVideoTracks()[0];
         const caps = track.getCapabilities ? track.getCapabilities() : {};
         torchBtn.style.display = caps.torch ? 'inline-block' : 'none';
@@ -326,13 +504,16 @@
         torchBtn.classList.remove('torch-on');
 
         isRunning = true;
+        idleText.style.display = 'none';
+        recDot.classList.add('live');
         toggleBtn.textContent = 'Stop Monitoring';
         toggleBtn.classList.add('stop');
-        statusBadge.textContent = 'AI MONITORING';
+        statusBadge.textContent = 'REC • LIVE';
         statusBadge.className = 'badge active';
+        statState.textContent = 'LIVE';
         detectLoop();
       } catch (err) {
-        alert('Camera error: ' + err.message);
+        alert('Camera permission is required: ' + err.message);
       }
     }
 
@@ -343,10 +524,13 @@
       releaseWakeLock();
       octx.clearRect(0, 0, overlay.width, overlay.height);
       torchBtn.style.display = 'none';
+      idleText.style.display = 'flex';
+      recDot.classList.remove('live');
       toggleBtn.textContent = 'Start AI Monitoring';
       toggleBtn.classList.remove('stop');
-      statusBadge.textContent = 'AI READY (OFFLINE)';
+      statusBadge.textContent = 'AI READY';
       statusBadge.className = 'badge';
+      statState.textContent = 'IDLE';
       cameraBox.classList.remove('alert');
     }
 
@@ -366,9 +550,11 @@
       if (isRunning) startCamera();
     });
     clearBtn.addEventListener('click', () => {
-      snapshotsDiv.innerHTML = '';
+      snapshotsDiv.innerHTML = '<div class="empty-log">No alerts yet. Captured snapshots will appear here.</div>';
       alertCount = 0;
-      alertCountEl.textContent = 'Alerts: 0';
+      statAlerts.textContent = '0';
+      statLast.textContent = '--';
+      alertCountEl.textContent = 'Recent Snapshots (0)';
     });
     document.addEventListener('visibilitychange', () => {
       if (isRunning && document.visibilityState === 'visible') requestWakeLock();
